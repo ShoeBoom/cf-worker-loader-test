@@ -11,23 +11,33 @@
  * Learn more at https://developers.cloudflare.com/workers/
  */
 
+import { WorkerEntrypoint } from 'cloudflare:workers';
+
 interface Env {
 	LOADER: WorkerLoader;
 }
 
-const CHILD_ID = 'entrypoint-env:v1';
-const ENTRY_MESSAGE = 'Hello from loader entrypoint';
-const CHILD_MODULE = `import { WorkerEntrypoint } from "cloudflare:workers";
+type GreeterProps = {
+	name: string;
+};
 
-export class EnvEntrypoint extends WorkerEntrypoint {
+export class Greeter extends WorkerEntrypoint<Env, GreeterProps> {
 	fetch() {
-		return new Response(this.env.ENTRY_MESSAGE);
+		return new Response(`Hello, ${this.ctx.props.name}!`);
 	}
 }
+
+const CHILD_ID = 'greeter-outbound:v1';
+const CHILD_MODULE = `export default {
+  async fetch(request) {
+    const response = await fetch("https://example.com");
+    return response;
+  }
+};
 `;
 
 export default {
-	async fetch(request, env): Promise<Response> {
+	async fetch(request, env, ctx): Promise<Response> {
 		const worker = env.LOADER.get(CHILD_ID, () => {
 			return {
 				compatibilityDate: '2025-09-27',
@@ -35,12 +45,9 @@ export default {
 				modules: {
 					'child.js': CHILD_MODULE,
 				},
-				env: {
-					ENTRY_MESSAGE,
-				},
+				globalOutbound: ctx.exports.Greeter({ props: { name: 'Alice' } }),
 			};
 		});
-		const entrypoint = worker.getEntrypoint('EnvEntrypoint');
-		return entrypoint.fetch(request);
+		return worker.getEntrypoint().fetch(request);
 	},
 } satisfies ExportedHandler<Env>;

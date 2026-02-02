@@ -4,17 +4,17 @@ import worker from '../src/index';
 
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
-describe('Worker Loader entrypoint env', () => {
-	it('passes env into dynamic entrypoint (unit style)', async () => {
+describe('Worker Loader entrypoint', () => {
+	it('routes outbound fetch to Greeter (unit style)', async () => {
 		const request = new IncomingRequest('http://example.com');
 		const ctx = createExecutionContext();
 		const response = await worker.fetch(request, env, ctx);
 		await waitOnExecutionContext(ctx);
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello from loader entrypoint"`);
+		expect(await response.text()).toMatchInlineSnapshot(`"Hello, Alice!"`);
 	});
 
-	it('passes env into dynamic entrypoint (integration style)', async () => {
+	it('routes outbound fetch to Greeter (integration style)', async () => {
 		const response = await SELF.fetch('https://example.com');
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello from loader entrypoint"`);
+		expect(await response.text()).toMatchInlineSnapshot(`"Hello, Alice!"`);
 	});
 });
