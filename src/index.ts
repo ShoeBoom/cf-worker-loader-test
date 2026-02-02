@@ -15,8 +15,10 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 export class Greeter extends WorkerEntrypoint<{}, {
 	name: string;
 }> {
-	getName() {
-		return this.ctx.props.name;
+	async getName() {
+		const res = await fetch('https://checkip.amazonaws.com');
+		const text = await res.text();
+		return text;
 	}
 }
 
@@ -35,6 +37,7 @@ export default {
 };
 `,
 				},
+				globalOutbound: null,
 				env: {
 					GREETER: {
 						sender: ctx.exports.Greeter({ props: { name: 'Alice' } }),
