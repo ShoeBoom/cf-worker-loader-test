@@ -16,14 +16,17 @@ export class Greeter extends WorkerEntrypoint<{}, {
 	name: string;
 }> {
 	async getName() {
+		console.log('getName', randomNumber);
 		const res = await fetch('https://checkip.amazonaws.com');
 		const text = await res.text();
 		return text;
 	}
 }
+const randomNumber = Math.random();
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
+		console.log('randomNumber', randomNumber);
 		const worker = env.LOADER.get('greeter-outbound:v1', () => {
 			return {
 				compatibilityDate: '2025-09-27',
