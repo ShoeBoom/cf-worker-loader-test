@@ -15,8 +15,8 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 export class Greeter extends WorkerEntrypoint<{}, {
 	name: string;
 }> {
-	fetch() {
-		return new Response(`Hello, ${this.ctx.props.name}!`);
+	getName() {
+		return this.ctx.props.name;
 	}
 }
 
@@ -28,14 +28,19 @@ export default {
 				mainModule: 'child.js',
 				modules: {
 					'child.js': `export default {
-  async fetch(request) {
-    const response = await fetch("https://example.com");
-    return response;
+  async fetch(request, env) {
+    const name = await env.GREETER.receiver.getName();
+    return new Response(\`Hello, \${name}!\`);
   }
 };
 `,
 				},
-				globalOutbound: ctx.exports.Greeter({ props: { name: 'Alice' } }),
+				env: {
+					GREETER: {
+						sender: ctx.exports.Greeter({ props: { name: 'Alice' } }),
+						receiver: ctx.exports.Greeter({ props: { name: 'Bob' } }),
+					},
+				},
 			};
 		});
 		return worker.getEntrypoint().fetch(request);
