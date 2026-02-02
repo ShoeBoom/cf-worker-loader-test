@@ -7,7 +7,7 @@
 	"name": "cf-worker-loader-test",
 	"main": "src/index.ts",
 	"compatibility_date": "2025-09-27",
-	"compatibility_flags": ["enable_ctx_exports"],
+	"compatibility_flags": ["enable_ctx_exports", "experimental"],
 	"observability": {
 		"enabled": true
 	},
