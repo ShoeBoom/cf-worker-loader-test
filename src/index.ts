@@ -14,7 +14,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
 const FunctionCache = new Map<string, (...args: any[]) => string>();
-export class DynamicGreeter extends WorkerEntrypoint<Env, {
+export class DynamicEntryPoint extends WorkerEntrypoint<Env, {
 	id: string;
 	args: any[];
 }> {
@@ -29,7 +29,7 @@ export class DynamicGreeter extends WorkerEntrypoint<Env, {
 const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) => {
 	const id = Math.random();
 	FunctionCache.set(id.toString(), func);
-	return ctx.exports.DynamicGreeter({
+	return ctx.exports.DynamicEntryPoint({
 		props: {
 			id: id.toString(),
 			args: [],
