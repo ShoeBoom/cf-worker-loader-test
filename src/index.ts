@@ -12,26 +12,43 @@
  */
 
 import { WorkerEntrypoint } from 'cloudflare:workers';
-export class Greeter extends WorkerEntrypoint<{}, {
-	name: string;
+
+const FunctionCache = new Map<string, (...args: any[]) => string>();
+export class DynamicGreeter extends WorkerEntrypoint<Env, {
+	id: string;
+	args: any[];
 }> {
-	async getName() {
-		const res = await fetch('https://checkip.amazonaws.com');
-		const text = await res.text();
-		return text;
+	async get() {
+		const func = FunctionCache.get(this.ctx.props.id)
+		if (!func) {
+			throw new Error(`Function ${this.ctx.props.id} not found`);
+		}
+		return func(...this.ctx.props.args);
 	}
+}
+const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) => {
+	const id = Math.random();
+	FunctionCache.set(id.toString(), func);
+	return ctx.exports.DynamicGreeter({
+		props: {
+			id: id.toString(),
+			args: [],
+		},
+	});
 }
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const worker = env.LOADER.get('greeter-outbound:v1', () => {
+		const rand  = Math.random();
+
+		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
 			return {
 				compatibilityDate: '2025-09-27',
 				mainModule: 'child.js',
 				modules: {
 					'child.js': `export default {
   async fetch(request, env) {
-    const name = await env.GREETER.receiver.getName();
+    const name = await env.GREETER.get();
     return new Response(\`Hello, \${name}!\`);
   }
 };
@@ -39,10 +56,9 @@ export default {
 				},
 				globalOutbound: null,
 				env: {
-					GREETER: {
-						sender: ctx.exports.Greeter({ props: { name: 'Alice' } }),
-						receiver: ctx.exports.Greeter({ props: { name: 'Bob' } }),
-					},
+					GREETER: makeFunction(ctx, () => {
+						return `Alice${rand}...` + FunctionCache.size;
+					}),
 				},
 			};
 		});
