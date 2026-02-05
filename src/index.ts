@@ -18,15 +18,14 @@ export class DynamicEntryPoint extends WorkerEntrypoint<
 	Env,
 	{
 		id: string;
-		args: any[];
 	}
 > {
-	async get() {
+	async get(...args: any[]) {
 		const func = FunctionCache.get(this.ctx.props.id);
 		if (!func) {
 			throw new Error(`Function ${this.ctx.props.id} not found`);
 		}
-		return func(...this.ctx.props.args);
+		return func(...args);
 	}
 }
 const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) => {
@@ -35,7 +34,6 @@ const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) =
 	return ctx.exports.DynamicEntryPoint({
 		props: {
 			id: id.toString(),
-			args: [],
 		},
 	});
 };
@@ -75,18 +73,17 @@ const js = (code: string) => ({
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const rand = Math.random();
 		const url = new URL(request.url);
 		const usePython = url.searchParams.get('py') === '1';
 		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
 			return {
 				...(usePython
-					? python(`name = await self.env.GREETER.get()\nreturn Response(f"Hello, {name}we!")`)
-					: js(`const name = await env.GREETER.get();\nreturn new Response(\`Hello, \${name}!\`);`)),
+					? python(`name = await self.env.GREETER.get("we", ${Math.random()})\nreturn Response(f"Hello, {name}we!")`)
+					: js(`const name = await env.GREETER.get("we", ${Math.random()});\nreturn new Response(\`Hello, \${name}!\`);`)),
 				globalOutbound: null,
 				env: {
-					GREETER: makeFunction(ctx, () => {
-						return `Alice${rand}...` + FunctionCache.size;
+					GREETER: makeFunction(ctx, (suffix: string) => {
+						return `Alice...${suffix}`;
 					}),
 				},
 			};
