@@ -47,7 +47,7 @@ const python = {
 			py: `from workers import Response, WorkerEntrypoint
 
 class Default(WorkerEntrypoint):
-    async def fetch(self, request):
+    async def evaluate(self, request):
         name = await self.env.GREETER.get()
         return Response(f"Hello, {name}we!")
 `,
@@ -60,7 +60,7 @@ const js = {
 	mainModule: 'child.js',
 	modules: {
 		'child.js': `export default {
-  async fetch(request, env) {
+  async evaluate(request, env) {
     const name = await env.GREETER.get();
     return new Response(\`Hello, \${name}!\`);
   }
@@ -86,6 +86,7 @@ export default {
 				},
 			};
 		});
-		return worker.getEntrypoint().fetch(request);
+		// @ts-expect-error TODO: fix this
+		return worker.getEntrypoint().evaluate(request);
 	},
 } satisfies ExportedHandler<Env>;
