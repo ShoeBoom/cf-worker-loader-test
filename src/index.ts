@@ -90,17 +90,17 @@ const js = (code: string) => ({
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		return withFunctionCleanup(ctx, async (makeFunction) => {
+		const res =  withFunctionCleanup(ctx, async (makeFunction) => {
 			const url = new URL(request.url);
 			const usePython = url.searchParams.get('py') === '1';
 			const worker = env.LOADER.get(`code-${Math.random()}`, () => {
 				return {
 					...(usePython
 						? python(
-								`name = await self.env.GREETER.get("we")\nreturn Response(f"Hello, {name}!")`
+								`name = await self.env.GREETER.get("python")\nreturn f"Hello, {name}!"`
 						  )
 						: js(
-								`const name = await env.GREETER.get("we");\nreturn new Response(\`Hello, \${name}!\`);`
+								`const name = await env.GREETER.get("js");\nreturn \`Hello, \${name}!\`;`
 						  )),
 					globalOutbound: null,
 					env: {
@@ -110,8 +110,11 @@ export default {
 					},
 				};
 			});
+			await new Promise((resolve) => setTimeout(resolve, 1000))
 			// @ts-expect-error TODO: fix this
 			return worker.getEntrypoint().evaluate(request);
 		});
+		// console.log(FunctionCache.size);
+		return new Response(await res);
 	},
 } satisfies ExportedHandler<Env>;
