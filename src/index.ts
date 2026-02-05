@@ -14,12 +14,15 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
 const FunctionCache = new Map<string, (...args: any[]) => string>();
-export class DynamicEntryPoint extends WorkerEntrypoint<Env, {
-	id: string;
-	args: any[];
-}> {
+export class DynamicEntryPoint extends WorkerEntrypoint<
+	Env,
+	{
+		id: string;
+		args: any[];
+	}
+> {
 	async get() {
-		const func = FunctionCache.get(this.ctx.props.id)
+		const func = FunctionCache.get(this.ctx.props.id);
 		if (!func) {
 			throw new Error(`Function ${this.ctx.props.id} not found`);
 		}
@@ -35,9 +38,9 @@ const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) =
 			args: [],
 		},
 	});
-}
+};
 
-const python = {
+const python = (code: string) => ({
 	compatibilityDate: '2025-09-27',
 	compatibilityFlags: ['python_workers'],
 	allowExperimental: true,
@@ -48,36 +51,38 @@ const python = {
 
 class Default(WorkerEntrypoint):
     async def evaluate(self, request):
-        name = await self.env.GREETER.get()
-        return Response(f"Hello, {name}we!")
+${code
+	.split('\n')
+	.map((line) => line.padStart(line.length + 8, ' '))
+	.join('\n')}
 `,
 		},
 	},
-}
+});
 
-const js = {
+const js = (code: string) => ({
 	compatibilityDate: '2025-09-27',
 	mainModule: 'child.js',
 	modules: {
 		'child.js': `export default {
   async evaluate(request, env) {
-    const name = await env.GREETER.get();
-    return new Response(\`Hello, \${name}!\`);
+    ${code}
   }
 };
 `,
 	},
-}
+});
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const rand  = Math.random();
+		const rand = Math.random();
 		const url = new URL(request.url);
 		const usePython = url.searchParams.get('py') === '1';
-
 		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
 			return {
-				...(usePython ? python : js),
+				...(usePython
+					? python(`name = await self.env.GREETER.get()\nreturn Response(f"Hello, {name}we!")`)
+					: js(`const name = await env.GREETER.get();\nreturn new Response(\`Hello, \${name}!\`);`)),
 				globalOutbound: null,
 				env: {
 					GREETER: makeFunction(ctx, () => {
