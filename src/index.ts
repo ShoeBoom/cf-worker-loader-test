@@ -28,14 +28,31 @@ export class DynamicEntryPoint extends WorkerEntrypoint<
 		return func(...args);
 	}
 }
-const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) => {
-	const id = Math.random();
-	FunctionCache.set(id.toString(), func);
-	return ctx.exports.DynamicEntryPoint({
-		props: {
-			id: id.toString(),
-		},
-	});
+const withFunctionCleanup = async <T>(
+	ctx: ExecutionContext,
+	callback: (
+		makeFunction: (func: (...args: any[]) => any) => Fetcher<DynamicEntryPoint, never>
+	) => T | Promise<T>
+) => {
+	const createdIds: string[] = [];
+	const makeFunction = (func: (...args: any[]) => any) => {
+		const id = Math.random().toString();
+		FunctionCache.set(id, func);
+		createdIds.push(id);
+		return ctx.exports.DynamicEntryPoint({
+			props: {
+				id,
+			},
+		});
+	};
+
+	try {
+		return await callback(makeFunction);
+	} finally {
+		for (const id of createdIds) {
+			FunctionCache.delete(id);
+		}
+	}
 };
 
 const python = (code: string) => ({
@@ -73,22 +90,28 @@ const js = (code: string) => ({
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const url = new URL(request.url);
-		const usePython = url.searchParams.get('py') === '1';
-		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
-			return {
-				...(usePython
-					? python(`name = await self.env.GREETER.get("we", ${Math.random()})\nreturn Response(f"Hello, {name}we!")`)
-					: js(`const name = await env.GREETER.get("we", ${Math.random()});\nreturn new Response(\`Hello, \${name}!\`);`)),
-				globalOutbound: null,
-				env: {
-					GREETER: makeFunction(ctx, (suffix: string) => {
-						return `Alice...${suffix}`;
-					}),
-				},
-			};
+		return withFunctionCleanup(ctx, async (makeFunction) => {
+			const url = new URL(request.url);
+			const usePython = url.searchParams.get('py') === '1';
+			const worker = env.LOADER.get(`code-${Math.random()}`, () => {
+				return {
+					...(usePython
+						? python(
+								`name = await self.env.GREETER.get("we")\nreturn Response(f"Hello, {name}!")`
+						  )
+						: js(
+								`const name = await env.GREETER.get("we");\nreturn new Response(\`Hello, \${name}!\`);`
+						  )),
+					globalOutbound: null,
+					env: {
+						GREETER: makeFunction((suffix: string) => {
+							return `Alice...${suffix}`;
+						}),
+					},
+				};
+			});
+			// @ts-expect-error TODO: fix this
+			return worker.getEntrypoint().evaluate(request);
 		});
-		// @ts-expect-error TODO: fix this
-		return worker.getEntrypoint().evaluate(request);
 	},
 } satisfies ExportedHandler<Env>;
