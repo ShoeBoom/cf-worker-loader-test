@@ -37,23 +37,47 @@ const makeFunction = (ctx: ExecutionContext, func: (...args: any[]) => string) =
 	});
 }
 
-export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		const rand  = Math.random();
+const python = {
+	compatibilityDate: '2025-09-27',
+	compatibilityFlags: ['python_workers'],
+	allowExperimental: true,
+	mainModule: 'child.py',
+	modules: {
+		'child.py': {
+			py: `from workers import Response, WorkerEntrypoint
 
-		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
-			return {
-				compatibilityDate: '2025-09-27',
-				mainModule: 'child.js',
-				modules: {
-					'child.js': `export default {
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        name = await self.env.GREETER.get()
+        return Response(f"Hello, {name}we!")
+`,
+		},
+	},
+}
+
+const js = {
+	compatibilityDate: '2025-09-27',
+	mainModule: 'child.js',
+	modules: {
+		'child.js': `export default {
   async fetch(request, env) {
     const name = await env.GREETER.get();
     return new Response(\`Hello, \${name}!\`);
   }
 };
 `,
-				},
+	},
+}
+
+export default {
+	async fetch(request, env, ctx): Promise<Response> {
+		const rand  = Math.random();
+		const url = new URL(request.url);
+		const usePython = url.searchParams.get('py') === '1';
+
+		const worker = env.LOADER.get(`code-${Math.random()}`, () => {
+			return {
+				...(usePython ? python : js),
 				globalOutbound: null,
 				env: {
 					GREETER: makeFunction(ctx, () => {
