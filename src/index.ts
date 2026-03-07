@@ -11,88 +11,90 @@
  * Learn more at https://developers.cloudflare.com/workers/
  */
 
-import { WorkerEntrypoint } from 'cloudflare:workers';
+import { RpcTarget } from 'cloudflare:workers';
 
-const FunctionCache = new Map<string, (...args: any[]) => string>();
-export class DynamicEntryPoint extends WorkerEntrypoint<
-	Env,
-	{
-		id: string;
+type ToolArgs = Record<string, unknown>;
+type ToolFn = (args: ToolArgs) => unknown | Promise<unknown>;
+
+class ToolDispatcher extends RpcTarget {
+	#tools: Record<string, ToolFn>;
+
+	constructor(tools: Record<string, ToolFn>) {
+		super();
+		this.#tools = tools;
 	}
-> {
-	async get(...args: any[]) {
-		const func = FunctionCache.get(this.ctx.props.id);
-		if (!func) {
-			throw new Error(`Function ${this.ctx.props.id} not found`);
+
+	async call(name: string, argsJson: string): Promise<string> {
+		const tool = this.#tools[name];
+		if (!tool) {
+			return JSON.stringify({ error: `Tool "${name}" not found` });
 		}
-		return func(...args);
+
+		try {
+			const args = argsJson ? (JSON.parse(argsJson) as ToolArgs) : {};
+			const result = await tool(args);
+			return JSON.stringify({ result });
+		} catch (error) {
+			return JSON.stringify({
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 }
-const withFunctionCleanup = async <T>(
-	ctx: ExecutionContext,
-	callback: (
-		makeFunction: (func: (...args: any[]) => any) => Fetcher<DynamicEntryPoint, never>
-	) => T | Promise<T>
-) => {
-	const createdIds: string[] = [];
-	const makeFunction = (func: (...args: any[]) => any) => {
-		const id = Math.random().toString();
-		FunctionCache.set(id, func);
-		createdIds.push(id);
-		return ctx.exports.DynamicEntryPoint({
-			props: {
-				id,
-			},
-		});
-	};
-
-	try {
-		return await callback(makeFunction);
-	} finally {
-		for (const id of createdIds) {
-			FunctionCache.delete(id);
-		}
-	}
-};
 
 const js = (code: string) => ({
 	compatibilityDate: '2025-09-27',
 	mainModule: 'child.js',
 	modules: {
-		'child.js': `export default {
-  async evaluate(request, env) {
+		'child.js': `import { WorkerEntrypoint } from 'cloudflare:workers';
+
+export default class ChildEntrypoint extends WorkerEntrypoint {
+  async evaluate(dispatcher) {
+    const tools = new Proxy({}, {
+      get: (_, toolName) => async (args) => {
+        const responseJson = await dispatcher.call(
+          String(toolName),
+          JSON.stringify(args ?? {})
+        );
+        const response = JSON.parse(responseJson);
+        if (response.error) {
+          throw new Error(response.error);
+        }
+        return response.result;
+      },
+    });
+
     ${code}
   }
-};
+}
 `,
 	},
 });
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		const date = Date.now();
-		let time = 0;
-		const res = await withFunctionCleanup(ctx, async (makeFunction) => {
-
-			const worker = env.LOADER.get(`code-${Math.random()}`, () => {
-				return {
-					...js(
-						`const name = await env.GREETER.get("js");\nreturn \`Hello, \${name}!\`;`
-					),
-					globalOutbound: null,
-					env: {
-						GREETER: makeFunction((suffix: string) => {
-							return `Alice...${suffix}`;
-						}),
-					},
-				};
-			});
-
-			// @ts-expect-error TODO: fix this
-			return worker.getEntrypoint().evaluate(request);
+	async fetch(_request, env): Promise<Response> {
+		const startedAt = Date.now();
+		const dispatcher = new ToolDispatcher({
+			GREETER: async ({ suffix }) => {
+				return `Alice...${String(suffix ?? '')}`;
+			},
 		});
-		time = Date.now() - date;
-		// console.log(FunctionCache.size);
-		return new Response(`${time}ms`);
+
+		const worker = env.LOADER.get(`code-${crypto.randomUUID()}`, () => {
+			return {
+				...js(
+					`const name = await tools.GREETER({ suffix: 'js' });\nreturn \`Hello, \${name}!\`;`
+				),
+				globalOutbound: null,
+			};
+		});
+
+		const entrypoint = worker.getEntrypoint() as unknown as {
+			evaluate(dispatcher: ToolDispatcher): Promise<string>;
+		};
+
+		await entrypoint.evaluate(dispatcher);
+
+		return new Response(`${Date.now() - startedAt}ms`);
 	},
 } satisfies ExportedHandler<Env>;
