@@ -70,7 +70,10 @@ const js = (code: string) => ({
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const res = withFunctionCleanup(ctx, async (makeFunction) => {
+		const date = Date.now();
+		let time = 0;
+		const res = await withFunctionCleanup(ctx, async (makeFunction) => {
+
 			const worker = env.LOADER.get(`code-${Math.random()}`, () => {
 				return {
 					...js(
@@ -84,10 +87,12 @@ export default {
 					},
 				};
 			});
+
 			// @ts-expect-error TODO: fix this
 			return worker.getEntrypoint().evaluate(request);
 		});
+		time = Date.now() - date;
 		// console.log(FunctionCache.size);
-		return new Response(await res);
+		return new Response(`${time}ms`);
 	},
 } satisfies ExportedHandler<Env>;
