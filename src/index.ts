@@ -13,26 +13,27 @@
 
 import { RpcTarget } from 'cloudflare:workers';
 
-type ToolArgs = Record<string, unknown>;
-type ToolFn = (args: ToolArgs) => unknown | Promise<unknown>;
+type RpcFunction = (...args: unknown[]) => unknown | Promise<unknown>;
+type RpcFunctions = Record<string, RpcFunction>;
 
-class ToolDispatcher extends RpcTarget {
-	#tools: Record<string, ToolFn>;
+class FunctionDispatcher extends RpcTarget {
+	#functions: RpcFunctions;
 
-	constructor(tools: Record<string, ToolFn>) {
+	constructor(functions: RpcFunctions) {
 		super();
-		this.#tools = tools;
+		this.#functions = functions;
 	}
 
 	async call(name: string, argsJson: string): Promise<string> {
-		const tool = this.#tools[name];
-		if (!tool) {
-			return JSON.stringify({ error: `Tool "${name}" not found` });
+		const fn = this.#functions[name];
+		if (!fn) {
+			return JSON.stringify({ error: `Function "${name}" not found` });
 		}
 
 		try {
-			const args = argsJson ? (JSON.parse(argsJson) as ToolArgs) : {};
-			const result = await tool(args);
+			const parsedArgs = argsJson ? (JSON.parse(argsJson) as unknown) : [];
+			const args = Array.isArray(parsedArgs) ? parsedArgs : [parsedArgs];
+			const result = await fn(...args);
 			return JSON.stringify({ result });
 		} catch (error) {
 			return JSON.stringify({
@@ -50,11 +51,11 @@ const js = (code: string) => ({
 
 export default class ChildEntrypoint extends WorkerEntrypoint {
   async evaluate(dispatcher) {
-    const tools = new Proxy({}, {
-      get: (_, toolName) => async (args) => {
+    const functions = new Proxy({}, {
+      get: (_, functionName) => async (...args) => {
         const responseJson = await dispatcher.call(
-          String(toolName),
-          JSON.stringify(args ?? {})
+          String(functionName),
+          JSON.stringify(args)
         );
         const response = JSON.parse(responseJson);
         if (response.error) {
@@ -74,27 +75,28 @@ export default class ChildEntrypoint extends WorkerEntrypoint {
 export default {
 	async fetch(_request, env): Promise<Response> {
 		const startedAt = Date.now();
-		const dispatcher = new ToolDispatcher({
-			GREETER: async ({ suffix }) => {
+		const dispatcher = new FunctionDispatcher({
+			GREETER: async (suffix) => {
 				return `Alice...${String(suffix ?? '')}`;
 			},
 		});
-
 		const worker = env.LOADER.get(`code-${crypto.randomUUID()}`, () => {
 			return {
-				...js(
-					`const name = await tools.GREETER({ suffix: 'js' });\nreturn \`Hello, \${name}!\`;`
-				),
+				...js(`const name = await functions.GREETER('js');\nreturn \`Hello, \${name}!\`;`),
 				globalOutbound: null,
 			};
 		});
 
 		const entrypoint = worker.getEntrypoint() as unknown as {
-			evaluate(dispatcher: ToolDispatcher): Promise<string>;
+			evaluate(dispatcher: FunctionDispatcher): Promise<unknown>;
 		};
+		const result = await entrypoint.evaluate(dispatcher);
 
-		await entrypoint.evaluate(dispatcher);
-
-		return new Response(`${Date.now() - startedAt}ms`);
+		return new Response(
+			JSON.stringify({
+				result,
+				timeMs: Date.now() - startedAt,
+			})
+		);
 	},
 } satisfies ExportedHandler<Env>;
